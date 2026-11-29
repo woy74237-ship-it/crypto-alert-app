@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crypto Alert</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--fg:#1b1f24;--mut:#6b7280;--line:#e5e7eb;--grid:#eef0f3;--acc:#2563eb;--accfill:#2563eb22;--up:#047857;--down:#dc2626;--warn:#f59e0b;--sel:#2563eb12}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e8eaed;--mut:#9aa0a6;--line:#2a2e36;--grid:#22262d;--acc:#60a5fa;--accfill:#60a5fa26;--up:#34d399;--down:#f87171;--sel:#60a5fa14}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,"Segoe UI","Yu Gothic UI",sans-serif}
+main{max-width:920px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:20px;margin:0 0 4px}
+h2{font-size:15px;margin:0 0 12px}
+.sub{color:var(--mut);font-size:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+button{cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.ghost{background:none;border:none;color:var(--mut);padding:4px 6px}
+button.ghost:hover{color:var(--down)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-weight:500;font-size:12px}
+td.num{font-variant-numeric:tabular-nums;text-align:right}
+th.num{text-align:right}
+#watch tr{cursor:pointer}
+#watch tr:hover{background:var(--sel)}
+#watch tr.on{background:var(--sel);box-shadow:inset 3px 0 0 var(--acc)}
+.up{color:var(--up)}.down{color:var(--down)}
+.pill{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--line)}
+.pill.fired{background:var(--warn);color:#000}
+.results{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+.results button{font-size:12px;padding:4px 8px}
+.wrap{overflow-x:auto}
+#toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:9}
+.toast{background:var(--card);border:1px solid var(--warn);border-left:5px solid var(--warn);border-radius:10px;padding:10px 14px;box-shadow:0 6px 20px #0003;max-width:320px}
+#log li{color:var(--mut);font-size:12px}
+.status{font-size:12px;color:var(--mut)}
+.status.err{color:var(--down)}
+/* chart */
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:none;border-radius:0;background:none;padding:5px 12px;font-size:12px;color:var(--mut)}
+.seg button.on{background:var(--acc);color:#fff}
+.chartHead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.big{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
+#chartBox{position:relative;height:280px}
+#chartBox svg{display:block;width:100%;height:100%;touch-action:none}
+#chartBox .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px}
+#tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:12px;box-shadow:0 4px 14px #0002;white-space:nowrap;display:none;font-variant-numeric:tabular-nums}
+.stats{display:flex;gap:20px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--mut)}
+.stats b{color:var(--fg);font-weight:500;font-variant-numeric:tabular-nums}
+.axis{fill:var(--mut);font-size:11px}
+/* phone */
+.steps{margin:0 0 12px;padding-left:20px;color:var(--mut);font-size:13px}
+.steps code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:var(--fg);user-select:all}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content:space-between">
+    <div>
+      <h1>🔔 Crypto Alert</h1>
+      <div class="sub">CoinGecko の公開データで価格を監視し、条件を満たしたらPCとスマホに通知します。このタブを開いたままにしてください。</div>
+    </div>
+    <div class="row">
+      <select id="cur"><option value="jpy">JPY</option><option value="usd">USD</option></select>
+      <select id="interval"><option value="60">1分ごと</option><option value="120">2分ごと</option><option value="300">5分ごと</option></select>
+      <button id="notifBtn">PC通知を許可</button>
+    </div>
+  </div>
+  <div id="status" class="status" style="margin-top:6px">準備中…</div>
+
+  <section class="card">
+    <div class="chartHead">
+      <div>
+        <div class="sub" id="chartName">—</div>
+        <div class="big" id="chartPrice">—</div>
+        <div id="chartChg" class="sub">&nbsp;</div>
+      </div>
+      <div class="seg" id="ranges">
+        <button data-r="1">24時間</button><button data-r="7">7日</button><button data-r="30">30日</button><button data-r="90">90日</button><button data-r="365">1年</button>
+      </div>
+    </div>
+    <div id="chartBox"><svg id="chart"></svg><div id="tip"></div><div class="msg" id="chartMsg">読み込み中…</div></div>
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section class="card">
+    <h2>ウォッチリスト <span class="sub">(行をクリックでチャート表示)</span></h2>
+    <div class="row">
+      <input id="q" placeholder="銘柄を検索 (例: bitcoin, sol, doge)" style="flex:1;min-width:200px">
+      <button id="searchBtn">検索</button>
+    </div>
+    <div id="results" class="results"></div>
+    <div class="wrap" style="margin-top:12px">
+      <table>
+        <thead><tr><th>銘柄</th><th class="num">価格</th><th class="num">24h</th><th></th></tr></thead>
+        <tbody id="watch"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>アラートを追加</h2>
+    <div class="row">
+      <select id="aCoin"></select>
+      <select id="aType">
+        <option value="above">価格が以上になったら</option>
+        <option value="below">価格が以下になったら</option>
+        <option value="chg_up">24h変動が +X% 以上</option>
+        <option value="chg_down">24h変動が −X% 以下</option>
+      </select>
+      <input id="aVal" type="number" step="any" placeholder="値" style="width:140px">
+      <select id="aRepeat"><option value="once">1回だけ</option><option value="repeat">繰り返し (条件を外れたら再通知)</option></select>
+      <button class="pri" id="addAlert">追加</button>
+    </div>
+    <div class="sub" style="margin-top:6px">価格アラートはチャート上に点線で表示されます。</div>
+    <div class="sub" id="syncStatus" style="margin-top:2px"></div>
+    <div class="wrap" style="margin-top:12px">
+      <table>
+        <thead><tr><th>銘柄</th><th>条件</th><th>状態</th><th></th></tr></thead>
+        <tbody id="alerts"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>☁️ クラウド連携 <span id="cloudBadge" class="pill">未接続</span></h2>
+    <div id="cloudSetup">
+      <ol class="steps">
+        <li>GitHub で <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Fine-grained token を作成</a> (スマホのブラウザからも作れます)<br>
+          Repository access: <b>Only select repositories</b> → 監視用リポジトリを選択<br>
+          Permissions: <b>Contents</b> と <b>Actions</b> を <b>Read and write</b></li>
+        <li>リポジトリ名とトークンを入れて「接続」</li>
+      </ol>
+      <div class="row">
+        <input id="ghRepo" placeholder="ユーザー名/リポジトリ名" spellcheck="false" autocapitalize="off" autocomplete="off" style="flex:1;min-width:180px">
+        <input id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off" style="flex:2;min-width:200px">
+        <button class="pri" id="ghConnect">接続</button>
+      </div>
+    </div>
+    <div id="cloudInfo" class="row" style="display:none;justify-content:space-between">
+      <div><b id="cloudRepo"></b><div class="sub" id="cloudRun"></div></div>
+      <div class="row"><button id="cloudTest">📱 スマホにテスト通知</button><button id="ghDisconnect">切断</button></div>
+    </div>
+    <div class="sub" id="cloudMsg" style="margin-top:8px">接続すると、ウォッチリストとアラートの変更がそのままクラウドに保存され、PCを閉じていてもスマホに通知されます。PCとスマホで同じ内容を編集できます。トークンはこの端末のブラウザにだけ保存されます。</div>
+  </section>
+
+  <section class="card">
+    <h2>通知ログ</h2>
+    <ul id="log" style="margin:0;padding-left:18px"></ul>
+  </section>
+</main>
+<div id="toasts"></div>
+
+<script>
+const API = 'https://api.coingecko.com/api/v3';
+const WF = 'crypto-alert.yml';
+const $ = s => document.querySelector(s);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('ca_'+k); return v ? JSON.parse(v) : d; }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem('ca_'+k, JSON.stringify(v)); }catch{} }
+};
+
+let state = {
+  cur: store.get('cur', 'jpy'),
+  interval: store.get('interval', 60),
+  coins: store.get('coins', [
+    {id:'bitcoin', name:'Bitcoin', symbol:'BTC'},
+    {id:'ethereum', name:'Ethereum', symbol:'ETH'},
+    {id:'solana', name:'Solana', symbol:'SOL'}
+  ]),
+  alerts: store.get('alerts', []),
+  log: store.get('log', []),
+  gh: store.get('gh', {repo: '', token: ''}),
+  cloud: null,                  // {sha, st, run} once connected
+  sel: store.get('sel', 'bitcoin'),
+  range: store.get('range', '1'),
+  prices: {}
+};
+const save = () => ['cur','interval','coins','alerts','log','gh','sel','range'].forEach(k => store.set(k, state[k]));
+
+const fmt = (v, cur) => v == null || isNaN(v) ? '—' :
+  new Intl.NumberFormat('ja-JP', {style:'currency', currency:cur.toUpperCase(),
+    maximumFractionDigits: v < 1 ? 6 : v < 100 ? 4 : cur === 'jpy' ? 0 : 2}).format(v);
+const fmtShort = (v, cur) => {
+  const sym = cur === 'jpy' ? '¥' : '$';
+  if (v >= 1e6 && cur === 'jpy') return sym + (v/1e4).toLocaleString('ja-JP', {maximumFractionDigits:1}) + '万';
+  if (v >= 1e6) return sym + (v/1e6).toFixed(2) + 'M';
+  if (v >= 1e4) return sym + Math.round(v).toLocaleString('ja-JP');
+  return sym + v.toLocaleString('ja-JP', {maximumSignificantDigits: 4});
+};
+const pct = c => c == null || isNaN(c) ? '—' : (c >= 0 ? '+' : '') + c.toFixed(2) + '%';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const coinOf = id => state.coins.find(c => c.id === id) || {id, name:id, symbol:id};
+
+// ---------- render ----------
+function renderWatch(){
+  if (!state.coins.some(c => c.id === state.sel) && state.coins.length) state.sel = state.coins[0].id;
+  $('#watch').innerHTML = state.coins.map(c => {
+    const p = state.prices[c.id] || {};
+    const price = p[state.cur], chg = p[state.cur + '_24h_change'];
+    const cls = chg == null ? '' : chg >= 0 ? 'up' : 'down';
+    return `<tr data-sel="${esc(c.id)}" class="${c.id === state.sel ? 'on' : ''}"><td><b>${esc(c.symbol.toUpperCase())}</b> <span class="sub">${esc(c.name)}</span></td>
+      <td class="num">${fmt(price, state.cur)}</td>
+      <td class="num ${cls}">${pct(chg)}</td>
+      <td style="text-align:right"><button class="ghost" data-rm-coin="${esc(c.id)}" title="削除">✕</button></td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="sub">銘柄を検索して追加してください</td></tr>';
+  const prevCoin = $('#aCoin').value;
+  $('#aCoin').innerHTML = state.coins.map(c => `<option value="${esc(c.id)}">${esc(c.symbol.toUpperCase())} – ${esc(c.name)}</option>`).join('');
+  $('#aCoin').value = state.coins.some(c => c.id === prevCoin) ? prevCoin : state.sel;
+}
+function condText(a){
+  const v = Number(a.value);
+  switch(a.type){
+    case 'above': return `≥ ${fmt(v, a.cur)}`;
+    case 'below': return `≤ ${fmt(v, a.cur)}`;
+    case 'chg_up': return `24h ≥ +${v}%`;
+    case 'chg_down': return `24h ≤ −${Math.abs(v)}%`;
+  }
+}
+function renderAlerts(){
+  $('#alerts').innerHTML = state.alerts.map(a => {
+    const c = coinOf(a.coin);
+    const st = a.done ? '<span class="pill">完了</span>' : a.active ? '<span class="pill fired">条件成立中</span>' : '<span class="pill">監視中</span>';
+    return `<tr><td><b>${esc(c.symbol.toUpperCase())}</b></td><td>${esc(condText(a))} <span class="sub">${a.repeat ? '繰り返し' : '1回'}</span></td>
+      <td>${st}</td><td style="text-align:right"><button class="ghost" data-rm-alert="${a.id}" title="削除">✕</button></td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="sub">アラートはまだありません</td></tr>';
+}
+function renderLog(){
+  $('#log').innerHTML = state.log.slice(0, 30).map(l => `<li>${esc(l)}</li>`).join('') || '<li>まだ通知はありません</li>';
+}
+function renderHead(){
+  const c = coinOf(state.sel), p = state.prices[state.sel] || {};
+  $('#chartName').textContent = c.id ? `${c.symbol.toUpperCase()} · ${c.name}` : '—';
+  $('#chartPrice').textContent = fmt(p[state.cur], state.cur);
+  const chg = p[state.cur + '_24h_change'];
+  $('#chartChg').innerHTML = chg == null ? '&nbsp;' : `<span class="${chg >= 0 ? 'up' : 'down'}">${chg >= 0 ? '▲' : '▼'} ${pct(chg)}</span> 24時間`;
+  document.querySelectorAll('#ranges button').forEach(b => b.classList.toggle('on', b.dataset.r === state.range));
+}
+const renderAll = () => { renderWatch(); renderAlerts(); renderLog(); renderHead(); };
+
+// ---------- data ----------
+async function fetchPrices(){
+  if (!state.coins.length) return;
+  const ids = state.coins.map(c => c.id).join(',');
+  try{
+    const r = await fetch(`${API}/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=jpy,usd&include_24hr_change=true`);
+    if (!r.ok) throw new Error(r.status === 429 ? 'APIの呼び出し制限中 (少し待ちます)' : 'HTTP ' + r.status);
+    state.prices = await r.json();
+    setStatus(`最終更新 ${new Date().toLocaleTimeString('ja-JP')} ・ ${state.interval}秒ごとに更新`);
+    checkAlerts();
+    renderAll();
+  }catch(e){
+    setStatus('取得エラー: ' + e.message, true);
+  }
+}
+function setStatus(t, err){ const s = $('#status'); s.textContent = t; s.className = 'status' + (err ? ' err' : ''); }
+
+// ---------- chart ----------
+const chartCache = {};          // key -> {t, pts}
+let chartPts = null, chartReq = 0;
+async function loadChart(){
+  const key = `${state.sel}|${state.cur}|${state.range}`;
+  const hit = chartCache[key];
+  renderHead();
+  if (hit && Date.now() - hit.t < 5 * 60e3){ chartPts = hit.pts; drawChart(); return; }
+  const my = ++chartReq;
+  showMsg('読み込み中…');
+  try{
+    const r = await fetch(`${API}/coins/${encodeURIComponent(state.sel)}/market_chart?vs_currency=${state.cur}&days=${state.range}`);
+    if (!r.ok) throw new Error(r.status === 429 ? 'APIの呼び出し制限中です。1分ほど待ってから再度お試しください' : 'HTTP ' + r.status);
+    const j = await r.json();
+    if (my !== chartReq) return;
+    chartPts = (j.prices || []).filter(p => p[1] != null);
+    chartCache[key] = {t: Date.now(), pts: chartPts};
+    drawChart();
+  }catch(e){
+    if (my === chartReq){ chartPts = null; $('#chart').innerHTML = ''; showMsg('チャートを取得できませんでした: ' + e.message); $('#stats').innerHTML = ''; }
+  }
+}
+function showMsg(t){ const m = $('#chartMsg'); m.textContent = t; m.style.display = t ? 'flex' : 'none'; }
+
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent){ const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent && parent.appendChild(e); return e; }
+function niceTicks(min, max, n){
+  const span = max - min || Math.abs(max) || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const out = []; for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) out.push(+v.toPrecision(12));
+  return out;
+}
+function drawChart(){
+  if (!chartPts) return;
+  const svg = $('#chart'); svg.innerHTML = '';
+  if (chartPts.length < 2){ showMsg('データがありません'); return; }
+  showMsg('');
+  const W = svg.clientWidth, H = svg.clientHeight, m = {l: 8, r: 70, t: 12, b: 26};
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const ts = chartPts.map(p => p[0]), vs = chartPts.map(p => p[1]);
+  const t0 = ts[0], t1 = ts[ts.length - 1];
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  // include price-alert thresholds that are reasonably near the data
+  const lines = state.alerts.filter(a => a.coin === state.sel && a.cur === state.cur && !a.done && (a.type === 'above' || a.type === 'below'));
+  const pad0 = (hi - lo) || hi * 0.01;
+  lines.forEach(a => { if (a.value > lo - pad0 * 1.5 && a.value < hi + pad0 * 1.5){ lo = Math.min(lo, a.value); hi = Math.max(hi, a.value); } });
+  const pad = (hi - lo) * 0.08 || hi * 0.01; lo -= pad; hi += pad;
+  const x = t => m.l + (t - t0) / (t1 - t0) * iw;
+  const y = v => m.t + (1 - (v - lo) / (hi - lo)) * ih;
+
+  // grid + y labels (right side)
+  niceTicks(lo, hi, 4).forEach(v => {
+    el('line', {x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v), stroke: 'var(--grid)', 'stroke-width': 1}, svg);
+    el('text', {x: m.l + iw + 8, y: y(v) + 4, class: 'axis'}, svg).textContent = fmtShort(v, state.cur);
+  });
+  // x labels
+  const days = +state.range, nX = Math.max(2, Math.floor(iw / 110));
+  let prevLabel = '';
+  for (let i = 0; i <= nX; i++){
+    const t = t0 + (t1 - t0) * i / nX, d = new Date(t);
+    const label = days <= 1 ? d.toLocaleTimeString('ja-JP', {hour:'2-digit', minute:'2-digit'})
+      : days <= 90 ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear() % 100}/${d.getMonth() + 1}`;
+    if (label === prevLabel) continue;
+    prevLabel = label;
+    el('text', {x: x(t), y: H - 6, class: 'axis', 'text-anchor': i === 0 ? 'start' : i === nX ? 'end' : 'middle'}, svg).textContent = label;
+  }
+  // area + line
+  const path = chartPts.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
+  const defs = el('defs', {}, svg), g = el('linearGradient', {id: 'fill', x1: 0, x2: 0, y1: 0, y2: 1}, defs);
+  el('stop', {offset: 0, 'stop-color': 'var(--acc)', 'stop-opacity': .22}, g);
+  el('stop', {offset: 1, 'stop-color': 'var(--acc)', 'stop-opacity': 0}, g);
+  el('path', {d: `${path}L${x(t1)},${m.t + ih}L${x(t0)},${m.t + ih}Z`, fill: 'url(#fill)'}, svg);
+  el('path', {d: path, fill: 'none', stroke: 'var(--acc)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}, svg);
+  // alert thresholds
+  lines.forEach(a => {
+    if (a.value < lo || a.value > hi) return;
+    el('line', {x1: m.l, x2: m.l + iw, y1: y(a.value), y2: y(a.value), stroke: 'var(--warn)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4'}, svg);
+    const tx = el('text', {x: m.l + 4, y: y(a.value) - 5, class: 'axis'}, svg);
+    tx.textContent = `🔔 ${a.type === 'above' ? '≥' : '≤'} ${fmtShort(a.value, state.cur)}`;
+  });
+  // last-value dot
+  el('circle', {cx: x(t1), cy: y(vs[vs.length - 1]), r: 4, fill: 'var(--acc)', stroke: 'var(--card)', 'stroke-width': 2}, svg);
+
+  // hover layer
+  const cross = el('line', {y1: m.t, y2: m.t + ih, stroke: 'var(--mut)', 'stroke-width': 1, 'stroke-dasharray': '3 3', visibility: 'hidden'}, svg);
+  const dot = el('circle', {r: 5, fill: 'var(--acc)', stroke: 'var(--card)', 'stroke-width': 2, visibility: 'hidden'}, svg);
+  const hit = el('rect', {x: m.l, y: 0, width: iw, height: H, fill: 'transparent'}, svg);
+  const tip = $('#tip');
+  const move = ev => {
+    const rect = svg.getBoundingClientRect(), px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
+    const t = t0 + (px - m.l) / iw * (t1 - t0);
+    let lo_ = 0, hi_ = ts.length - 1;
+    while (hi_ - lo_ > 1){ const mid = (lo_ + hi_) >> 1; ts[mid] < t ? lo_ = mid : hi_ = mid; }
+    const i = Math.abs(ts[lo_] - t) < Math.abs(ts[hi_] - t) ? lo_ : hi_;
+    const cx = x(ts[i]), cy = y(vs[i]);
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('visibility', 'visible');
+    const d = new Date(ts[i]), ch = (vs[i] / vs[0] - 1) * 100;
+    tip.innerHTML = `<div class="sub">${d.toLocaleString('ja-JP', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})}</div><b>${fmt(vs[i], state.cur)}</b> <span class="${ch >= 0 ? 'up' : 'down'}">${pct(ch)}</span>`;
+    tip.style.display = 'block';
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.min(Math.max(cx - tw / 2, 0), W - tw) + 'px';
+    tip.style.top = Math.max(cy - 62, 0) + 'px';
+  };
+  const leave = () => { cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.style.display = 'none'; };
+  hit.addEventListener('mousemove', move); hit.addEventListener('touchmove', move, {passive: true});
+  hit.addEventListener('mouseleave', leave); hit.addEventListener('touchend', leave);
+
+  // stats
+  const first = vs[0], last = vs[vs.length - 1], ch = (last / first - 1) * 100;
+  const rl = {1:'24時間', 7:'7日', 30:'30日', 90:'90日', 365:'1年'}[state.range];
+  $('#stats').innerHTML = `<span>期間 (${rl}) の変動 <b class="${ch >= 0 ? 'up' : 'down'}">${pct(ch)}</b></span>
+    <span>高値 <b>${fmt(Math.max(...vs), state.cur)}</b></span><span>安値 <b>${fmt(Math.min(...vs), state.cur)}</b></span>`;
+}
+let rz; new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(drawChart, 100); }).observe($('#chartBox'));
+
+// ---------- alerts ----------
+function checkAlerts(){
+  if (state.cloud) return;      // when connected, the cloud checker fires alerts (to the phone)
+  let changed = false;
+  for (const a of state.alerts){
+    if (a.done) continue;
+    const p = state.prices[a.coin]; if (!p) continue;
+    const price = p[a.cur], chg = p[a.cur + '_24h_change'], v = Number(a.value);
+    let hit = false;
+    if (a.type === 'above') hit = price >= v;
+    if (a.type === 'below') hit = price <= v;
+    if (a.type === 'chg_up') hit = chg >= v;
+    if (a.type === 'chg_down') hit = chg <= -Math.abs(v);
+    if (hit && !a.active){
+      a.active = true; changed = true;
+      const c = coinOf(a.coin);
+      fire(`${c.symbol.toUpperCase()} ${condText(a)}`,
+           `現在 ${fmt(price, a.cur)} (24h ${pct(chg ?? 0)})`);
+      if (!a.repeat) a.done = true;
+    } else if (!hit && a.active){
+      a.active = false; changed = true; // re-arm repeat alerts
+    }
+  }
+  if (changed){ save(); drawChart(); }
+}
+function fire(title, body){
+  state.log.unshift(`${new Date().toLocaleString('ja-JP')} — ${title} / ${body}`);
+  state.log = state.log.slice(0, 100);
+  if ('Notification' in window && Notification.permission === 'granted'){
+    try{ new Notification('🔔 ' + title, {body}); }catch{}
+  }
+  const t = document.createElement('div'); t.className = 'toast';
+  t.innerHTML = `<b>🔔 ${esc(title)}</b><div class="sub">${esc(body)}</div>`;
+  $('#toasts').appendChild(t); setTimeout(() => t.remove(), 15000);
+  beep(); flashTitle(title);
+}
+
+// ---------- cloud (GitHub repo: alerts.json / state.json / Actions) ----------
+const b64enc = s => { let bin = ''; new TextEncoder().encode(s).forEach(x => bin += String.fromCharCode(x)); return btoa(bin); };
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const ghErrMsg = s => ({401: 'トークンが無効か期限切れです', 403: 'トークンの権限が足りません (Contents / Actions を Read and write に)',
+  404: 'リポジトリが見つかりません (名前と、トークンの対象リポジトリを確認)'})[s] || 'GitHub エラー HTTP ' + s;
+async function ghReq(path, opt = {}){
+  const r = await fetch(`https://api.github.com/repos/${state.gh.repo}${path}`, {...opt, cache: 'no-store',
+    headers: {Authorization: `Bearer ${state.gh.token}`, Accept: 'application/vnd.github+json'}});
+  if (!r.ok){ const e = new Error(ghErrMsg(r.status)); e.status = r.status; throw e; }
+  return r;
+}
+async function ghFile(name){
+  try{
+    const j = await (await ghReq(`/contents/${name}?ref=main`)).json();
+    return {sha: j.sha, data: JSON.parse(b64dec(j.content))};
+  }catch(e){ if (e.status === 404) return null; throw e; }
+}
+const toCloud = a => ({id: a.id, coin: a.coin, symbol: (a.symbol || coinOf(a.coin).symbol).toUpperCase(),
+  type: a.type, value: a.value, cur: a.cur, repeat: !!a.repeat});
+function applyCloud(data){
+  if (Array.isArray(data.watchlist) && data.watchlist.length) state.coins = data.watchlist;
+  const st = state.cloud.st || {};
+  state.alerts = (data.alerts || []).map(a => ({...a, active: !!st.active?.[a.id], done: !!st.done?.[a.id]}));
+  save(); renderAll(); drawChart();
+}
+async function cloudPull(){
+  await ghReq('');                                    // repo reachable with this token?
+  const [cfg, st, runs] = await Promise.all([ghFile('alerts.json'), ghFile('state.json'),
+    ghReq(`/actions/workflows/${WF}/runs?per_page=1`).then(r => r.json()).catch(() => null)]);
+  if (!cfg) throw new Error('リポジトリに alerts.json がありません');
+  state.cloud = {st: st?.data || {}, run: runs?.workflow_runs?.[0] || null};
+  applyCloud(cfg.data); renderCloud();
+  return cfg.data;
+}
+// Read-modify-write alerts.json; retries when someone else changed it in between.
+async function cloudMutate(fn, message){
+  setSync('☁️ クラウドに保存中…');
+  try{
+    for (let i = 0; i < 3; i++){
+      const cur = await ghFile('alerts.json');
+      const data = cur ? cur.data : {alerts: []};
+      data.alerts ??= [];
+      fn(data);
+      try{
+        await ghReq('/contents/alerts.json', {method: 'PUT', body: JSON.stringify({
+          message, branch: 'main', sha: cur?.sha, content: b64enc(JSON.stringify(data, null, 2) + '\n')})});
+        applyCloud(data);
+        setSync(`☁️ クラウドに保存しました (${new Date().toLocaleTimeString('ja-JP')})`);
+        return true;
+      }catch(e){ if (e.status !== 409 && e.status !== 422) throw e; }
+    }
+    throw new Error('同時に更新されたため保存できませんでした。もう一度お試しください');
+  }catch(e){
+    setSync('⚠️ クラウドへの保存に失敗: ' + e.message, true);
+    return false;
+  }
+}
+function setSync(t, err){ const s = $('#syncStatus'); s.textContent = t; s.style.color = err ? 'var(--down)' : ''; }
+function ago(iso){
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  return m < 1 ? 'たった今' : m < 60 ? `${m}分前` : m < 1440 ? `${Math.floor(m / 60)}時間前` : `${Math.floor(m / 1440)}日前`;
+}
+function renderCloud(){
+  const on = !!state.cloud;
+  $('#cloudSetup').style.display = on ? 'none' : '';
+  $('#cloudInfo').style.display = on ? 'flex' : 'none';
+  $('#cloudBadge').textContent = on ? '接続中' : '未接続';
+  $('#cloudBadge').className = 'pill' + (on ? ' fired' : '');
+  $('#ghRepo').value = state.gh.repo;
+  if (!on){ setSync(''); return; }
+  $('#cloudRepo').textContent = state.gh.repo;
+  const r = state.cloud.run;
+  $('#cloudRun').textContent = r
+    ? `最終チェック ${ago(r.created_at)} · ${r.status !== 'completed' ? '実行中…' : r.conclusion === 'success' ? '✓ 成功' : '✕ 失敗'} · 30分ごとに自動チェック`
+    : 'まだ実行されていません';
+  if (!$('#syncStatus').textContent) setSync('☁️ アラートの変更はクラウドに保存され、PCを閉じていてもスマホに通知されます');
+}
+async function cloudRefresh(){
+  if (!state.cloud) return;
+  try{ await cloudPull(); }catch(e){ $('#cloudMsg').textContent = '⚠️ ' + e.message; }
+}
+function beep(){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [0, 0.25].forEach(d => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.2, ctx.currentTime + d);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + d + 0.2);
+      o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + 0.2);
+    });
+  }catch{}
+}
+let flashTimer;
+function flashTitle(msg){
+  clearInterval(flashTimer); let n = 0;
+  flashTimer = setInterval(() => {
+    document.title = n++ % 2 ? 'Crypto Alert' : '🔔 ' + msg;
+    if (n > 20 || document.hasFocus()){ clearInterval(flashTimer); document.title = 'Crypto Alert'; }
+  }, 1000);
+}
+
+// ---------- search ----------
+async function search(){
+  const q = $('#q').value.trim(); if (!q) return;
+  $('#results').innerHTML = '<span class="sub">検索中…</span>';
+  try{
+    const r = await fetch(`${API}/search?query=${encodeURIComponent(q)}`);
+    const j = await r.json();
+    const list = (j.coins || []).slice(0, 10);
+    $('#results').innerHTML = list.map(c =>
+      `<button data-add='${esc(JSON.stringify({id:c.id, name:c.name, symbol:c.symbol}))}'>＋ ${esc(c.symbol)} <span class="sub">${esc(c.name)}</span></button>`
+    ).join('') || '<span class="sub">見つかりませんでした</span>';
+  }catch(e){ $('#results').innerHTML = '<span class="sub">検索に失敗しました</span>'; }
+}
+
+// ---------- events ----------
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b){
+    const tr = e.target.closest('tr[data-sel]');
+    if (tr && tr.dataset.sel !== state.sel){ state.sel = tr.dataset.sel; save(); renderWatch(); loadChart(); }
+    return;
+  }
+  if (b.dataset.add){
+    const c = JSON.parse(b.dataset.add);
+    if (!state.coins.some(x => x.id === c.id)) state.coins.push(c);
+    state.sel = c.id;
+    $('#results').innerHTML = ''; $('#q').value = '';
+    save(); renderAll(); fetchPrices(); loadChart();
+    if (state.cloud){ const coins = state.coins; cloudMutate(d => { d.watchlist = coins; }, `Watch ${c.symbol.toUpperCase()}`); }
+  }
+  if (b.dataset.rmCoin){
+    const id = b.dataset.rmCoin, wasSel = id === state.sel;
+    state.coins = state.coins.filter(c => c.id !== id);
+    state.alerts = state.alerts.filter(a => a.coin !== id);
+    save(); renderAll(); if (wasSel) loadChart();
+    if (state.cloud){ const coins = state.coins; cloudMutate(d => { d.watchlist = coins; d.alerts = d.alerts.filter(a => a.coin !== id); }, `Unwatch ${id}`); }
+  }
+  if (b.dataset.rmAlert){
+    const id = b.dataset.rmAlert;
+    state.alerts = state.alerts.filter(a => String(a.id) !== id);
+    save(); renderAlerts(); drawChart();
+    if (state.cloud) cloudMutate(d => { d.alerts = d.alerts.filter(a => String(a.id) !== id); }, 'Remove alert');
+  }
+  if (b.dataset.r){ state.range = b.dataset.r; save(); loadChart(); }
+});
+$('#searchBtn').onclick = search;
+$('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
+$('#addAlert').onclick = () => {
+  const v = parseFloat($('#aVal').value);
+  if (!$('#aCoin').value || isNaN(v)) { $('#aVal').focus(); return; }
+  const a = {id: Date.now(), coin: $('#aCoin').value, type: $('#aType').value, value: v,
+    cur: state.cur, repeat: $('#aRepeat').value === 'repeat', active: false, done: false};
+  state.alerts.push(a);
+  $('#aVal').value = '';
+  save(); checkAlerts(); renderAlerts(); renderLog(); drawChart();
+  if (state.cloud){
+    const coins = state.coins;
+    cloudMutate(d => { d.alerts.push(toCloud(a)); d.watchlist = coins; }, `Add alert: ${toCloud(a).symbol} ${a.type} ${a.value}`);
+  }
+};
+$('#cur').value = state.cur;
+$('#cur').onchange = e => { state.cur = e.target.value; save(); renderAll(); loadChart(); };
+$('#interval').value = String(state.interval);
+let timer;
+const startTimer = () => { clearInterval(timer); timer = setInterval(fetchPrices, state.interval * 1000); };
+$('#interval').onchange = e => { state.interval = Number(e.target.value); save(); startTimer(); fetchPrices(); };
+function updNotifBtn(){
+  const b = $('#notifBtn');
+  if (!('Notification' in window)) { b.textContent = 'PC通知非対応'; b.disabled = true; return; }
+  b.textContent = Notification.permission === 'granted' ? 'PC通知: ON ✓' : 'PC通知を許可';
+  b.disabled = Notification.permission === 'granted';
+}
+$('#notifBtn').onclick = async () => { try{ await Notification.requestPermission(); }catch{} updNotifBtn(); fire('テスト通知', 'アラートはこのように表示されます'); save(); renderLog(); };
+
+// cloud settings
+$('#ghConnect').onclick = async () => {
+  const repo = $('#ghRepo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '');
+  const token = $('#ghToken').value.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)){ $('#ghRepo').focus(); return; }
+  if (!token){ $('#ghToken').focus(); return; }
+  const localAlerts = state.alerts.filter(a => !a.done), localCoins = state.coins;
+  state.gh = {repo, token};
+  $('#ghConnect').disabled = true; $('#cloudMsg').textContent = '接続中…';
+  try{
+    const cfg = await cloudPull();
+    save(); $('#ghToken').value = '';
+    $('#cloudMsg').textContent = '接続しました。トークンはこの端末のブラウザにだけ保存されます。';
+    // carry over anything made on this device before connecting
+    const ids = new Set((cfg.alerts || []).map(a => String(a.id)));
+    const newOnes = localAlerts.filter(a => !ids.has(String(a.id)));
+    const coinIds = new Set((cfg.watchlist || []).map(c => c.id));
+    const newCoins = localCoins.filter(c => !coinIds.has(c.id));
+    if (newOnes.length || newCoins.length || !cfg.watchlist){
+      await cloudMutate(d => {
+        d.watchlist = [...(d.watchlist || []), ...newCoins.filter(c => !(d.watchlist || []).some(x => x.id === c.id))];
+        const have = new Set(d.alerts.map(a => String(a.id)));
+        newOnes.forEach(a => { if (!have.has(String(a.id))) d.alerts.push(toCloud(a)); });
+      }, 'Sync from device');
+      if (newOnes.length) $('#cloudMsg').textContent += ` この端末のアラート${newOnes.length}件をクラウドに追加しました。`;
+    }
+    loadChart();
+  }catch(e){
+    state.cloud = null; state.gh = {repo, token: ''}; save();
+    $('#cloudMsg').textContent = '⚠️ 接続できませんでした: ' + e.message;
+  }
+  $('#ghConnect').disabled = false; renderCloud();
+};
+$('#ghDisconnect').onclick = () => {
+  if (!confirm('この端末からクラウド連携を解除しますか？ (クラウド側のアラートはそのまま動き続けます)')) return;
+  state.gh = {repo: state.gh.repo, token: ''}; state.cloud = null; save(); renderCloud();
+  $('#cloudMsg').textContent = '切断しました。クラウドの監視は引き続き動いています。';
+};
+$('#cloudTest').onclick = async () => {
+  $('#cloudTest').disabled = true;
+  try{
+    await ghReq(`/actions/workflows/${WF}/dispatches`, {method: 'POST', body: JSON.stringify({ref: 'main', inputs: {test: 'true'}})});
+    $('#cloudMsg').textContent = '📱 クラウドにテスト通知を依頼しました。1分ほどでスマホに届きます。';
+    setTimeout(cloudRefresh, 8000);
+  }catch(e){ $('#cloudMsg').textContent = '⚠️ テスト通知を依頼できませんでした: ' + e.message; }
+  $('#cloudTest').disabled = false;
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudRefresh(); });
+setInterval(cloudRefresh, 120e3);
+
+save(); updNotifBtn(); renderCloud(); renderAll(); fetchPrices(); loadChart(); startTimer();
+if (state.gh.repo && state.gh.token){
+  $('#cloudMsg').textContent = 'クラウドに接続中…';
+  cloudPull().then(() => { $('#cloudMsg').textContent = 'クラウドと同期しました。'; loadChart(); })
+    .catch(e => { $('#cloudMsg').textContent = '⚠️ クラウドに接続できませんでした: ' + e.message; renderCloud(); });
+}
+</script>
+</body>
+</html>
