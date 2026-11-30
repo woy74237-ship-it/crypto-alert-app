@@ -183,6 +183,16 @@ let state = {
   prices: {}
 };
 const save = () => ['cur','interval','coins','alerts','log','gh','sel','range'].forEach(k => store.set(k, state[k]));
+// Tapping a phone notification opens ?coin=<id>: show that coin's chart (once it is in the watchlist).
+let wantCoin = new URLSearchParams(location.search).get('coin');
+if (wantCoin) try{ history.replaceState(null, '', location.pathname); }catch{}
+function useWantedCoin(){
+  if (!wantCoin || !state.coins.some(c => c.id === wantCoin)) return false;
+  state.sel = wantCoin; wantCoin = null;
+  try{ window.scrollTo(0, 0); }catch{}
+  return true;
+}
+useWantedCoin();
 
 const fmt = (v, cur) => v == null || isNaN(v) ? '—' :
   new Intl.NumberFormat('ja-JP', {style:'currency', currency:cur.toUpperCase(),
@@ -435,6 +445,7 @@ const toCloud = a => ({id: a.id, coin: a.coin, symbol: (a.symbol || coinOf(a.coi
   type: a.type, value: a.value, cur: a.cur, repeat: !!a.repeat});
 function applyCloud(data){
   if (Array.isArray(data.watchlist) && data.watchlist.length) state.coins = data.watchlist;
+  if (useWantedCoin()) setTimeout(loadChart);
   const st = state.cloud.st || {};
   state.alerts = (data.alerts || []).map(a => ({...a, active: !!st.active?.[a.id], done: !!st.done?.[a.id]}));
   save(); renderAll(); drawChart();
