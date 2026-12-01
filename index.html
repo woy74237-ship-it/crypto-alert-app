@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Crypto Alert</title>
+<title>Price Alert</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--fg:#1b1f24;--mut:#6b7280;--line:#e5e7eb;--grid:#eef0f3;--acc:#2563eb;--accfill:#2563eb22;--up:#047857;--down:#dc2626;--warn:#f59e0b;--sel:#2563eb12}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--fg:#e8eaed;--mut:#9aa0a6;--line:#2a2e36;--grid:#22262d;--acc:#60a5fa;--accfill:#60a5fa26;--up:#34d399;--down:#f87171;--sel:#60a5fa14}}
@@ -43,6 +43,7 @@ th.num{text-align:right}
 /* chart */
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:none;border-radius:0;background:none;padding:5px 12px;font-size:12px;color:var(--mut)}
+#modes button{font-size:13px;padding:7px 14px}
 .seg button.on{background:var(--acc);color:#fff}
 .chartHead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:8px}
 .big{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -63,8 +64,8 @@ a{color:var(--acc)}
 <main>
   <div class="row" style="justify-content:space-between">
     <div>
-      <h1>🔔 Crypto Alert</h1>
-      <div class="sub">CoinGecko の公開データで価格を監視し、条件を満たしたらPCとスマホに通知します。このタブを開いたままにしてください。</div>
+      <h1>🔔 Price Alert</h1>
+      <div class="sub">暗号資産と為替 (USD/JPY) を監視し、条件を満たしたらPCとスマホに通知します。このタブを開いたままにしてください。</div>
     </div>
     <div class="row">
       <select id="cur"><option value="jpy">JPY</option><option value="usd">USD</option></select>
@@ -72,6 +73,7 @@ a{color:var(--acc)}
       <button id="notifBtn">PC通知を許可</button>
     </div>
   </div>
+  <div class="seg" id="modes" style="margin-top:12px"><button data-mode="crypto">🪙 暗号資産</button><button data-mode="fx">💱 為替 USD/JPY</button></div>
   <div id="status" class="status" style="margin-top:6px">準備中…</div>
 
   <section class="card">
@@ -89,7 +91,7 @@ a{color:var(--acc)}
     <div class="stats" id="stats"></div>
   </section>
 
-  <section class="card">
+  <section class="card" id="watchCard">
     <h2>ウォッチリスト <span class="sub">(行をクリックでチャート表示)</span></h2>
     <div class="row">
       <input id="q" placeholder="銘柄を検索 (例: bitcoin, sol, doge)" style="flex:1;min-width:200px">
@@ -166,6 +168,11 @@ const store = {
   set(k, v){ try{ localStorage.setItem('ca_'+k, JSON.stringify(v)); }catch{} }
 };
 
+// USD/JPY is derived from CoinGecko: a coin's JPY price ÷ its USD price (matches market FX to ~0.01円).
+const FX_ID = 'usdjpy', FX = {id: FX_ID, name: '米ドル/円', symbol: 'USD/JPY'}, FX_BASE = 'bitcoin';
+const isFx = () => state.mode === 'fx';
+const S = () => isFx() ? FX_ID : state.sel;          // what the chart shows
+const C = () => isFx() ? 'jpy' : state.cur;          // its currency
 let state = {
   cur: store.get('cur', 'jpy'),
   interval: store.get('interval', 60),
@@ -180,24 +187,27 @@ let state = {
   cloud: null,                  // {sha, st, run} once connected
   sel: store.get('sel', 'bitcoin'),
   range: store.get('range', '1'),
+  mode: store.get('mode', 'crypto'),
   prices: {}
 };
-const save = () => ['cur','interval','coins','alerts','log','gh','sel','range'].forEach(k => store.set(k, state[k]));
+const save = () => ['cur','interval','coins','alerts','log','gh','sel','range','mode'].forEach(k => store.set(k, state[k]));
 // Tapping a phone notification opens ?coin=<id>: show that coin's chart (once it is in the watchlist).
 let wantCoin = new URLSearchParams(location.search).get('coin');
 if (wantCoin) try{ history.replaceState(null, '', location.pathname); }catch{}
 function useWantedCoin(){
+  if (wantCoin === FX_ID){ state.mode = 'fx'; wantCoin = null; try{ window.scrollTo(0, 0); }catch{} return true; }
   if (!wantCoin || !state.coins.some(c => c.id === wantCoin)) return false;
-  state.sel = wantCoin; wantCoin = null;
+  state.sel = wantCoin; state.mode = 'crypto'; wantCoin = null;
   try{ window.scrollTo(0, 0); }catch{}
   return true;
 }
 useWantedCoin();
 
-const fmt = (v, cur) => v == null || isNaN(v) ? '—' :
+const fmt = (v, cur, id) => v == null || isNaN(v) ? '—' : id === FX_ID ? v.toFixed(3) + '円' :
   new Intl.NumberFormat('ja-JP', {style:'currency', currency:cur.toUpperCase(),
     maximumFractionDigits: v < 1 ? 6 : v < 100 ? 4 : cur === 'jpy' ? 0 : 2}).format(v);
-const fmtShort = (v, cur) => {
+const fmtShort = (v, cur, id) => {
+  if (id === FX_ID) return v.toFixed(2) + '円';
   const sym = cur === 'jpy' ? '¥' : '$';
   if (v >= 1e6 && cur === 'jpy') return sym + (v/1e4).toLocaleString('ja-JP', {maximumFractionDigits:1}) + '万';
   if (v >= 1e6) return sym + (v/1e6).toFixed(2) + 'M';
@@ -206,7 +216,7 @@ const fmtShort = (v, cur) => {
 };
 const pct = c => c == null || isNaN(c) ? '—' : (c >= 0 ? '+' : '') + c.toFixed(2) + '%';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const coinOf = id => state.coins.find(c => c.id === id) || {id, name:id, symbol:id};
+const coinOf = id => id === FX_ID ? FX : state.coins.find(c => c.id === id) || {id, name:id, symbol:id};
 
 // ---------- render ----------
 function renderWatch(){
@@ -220,6 +230,19 @@ function renderWatch(){
       <td class="num ${cls}">${pct(chg)}</td>
       <td style="text-align:right"><button class="ghost" data-rm-coin="${esc(c.id)}" title="削除">✕</button></td></tr>`;
   }).join('') || '<tr><td colspan="4" class="sub">銘柄を検索して追加してください</td></tr>';
+  renderForm();
+}
+function renderForm(){
+  const fx = isFx();
+  $('#watchCard').style.display = fx ? 'none' : '';
+  $('#cur').style.display = fx ? 'none' : '';
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === state.mode));
+  const labels = fx
+    ? ['以上になったら (円安)', '以下になったら (円高)', '24h変動が +X% 以上 (円安)', '24h変動が −X% 以下 (円高)']
+    : ['価格が以上になったら', '価格が以下になったら', '24h変動が +X% 以上', '24h変動が −X% 以下'];
+  [...$('#aType').options].forEach((o, i) => o.textContent = labels[i]);
+  $('#aVal').placeholder = fx ? '例: 160.5' : '値';
+  if (fx){ $('#aCoin').innerHTML = '<option value="usdjpy">USD/JPY – 米ドル/円</option>'; return; }
   const prevCoin = $('#aCoin').value;
   $('#aCoin').innerHTML = state.coins.map(c => `<option value="${esc(c.id)}">${esc(c.symbol.toUpperCase())} – ${esc(c.name)}</option>`).join('');
   $('#aCoin').value = state.coins.some(c => c.id === prevCoin) ? prevCoin : state.sel;
@@ -227,14 +250,14 @@ function renderWatch(){
 function condText(a){
   const v = Number(a.value);
   switch(a.type){
-    case 'above': return `≥ ${fmt(v, a.cur)}`;
-    case 'below': return `≤ ${fmt(v, a.cur)}`;
-    case 'chg_up': return `24h ≥ +${v}%`;
-    case 'chg_down': return `24h ≤ −${Math.abs(v)}%`;
+    case 'above': return `≥ ${a.coin === FX_ID ? v + '円 (円安)' : fmt(v, a.cur)}`;
+    case 'below': return `≤ ${a.coin === FX_ID ? v + '円 (円高)' : fmt(v, a.cur)}`;
+    case 'chg_up': return `24h ≥ +${v}%${a.coin === FX_ID ? ' (円安)' : ''}`;
+    case 'chg_down': return `24h ≤ −${Math.abs(v)}%${a.coin === FX_ID ? ' (円高)' : ''}`;
   }
 }
 function renderAlerts(){
-  $('#alerts').innerHTML = state.alerts.map(a => {
+  $('#alerts').innerHTML = state.alerts.filter(a => (a.coin === FX_ID) === isFx()).map(a => {
     const c = coinOf(a.coin);
     const st = a.done ? '<span class="pill">完了</span>' : a.active ? '<span class="pill fired">条件成立中</span>' : '<span class="pill">監視中</span>';
     return `<tr><td><b>${esc(c.symbol.toUpperCase())}</b></td><td>${esc(condText(a))} <span class="sub">${a.repeat ? '繰り返し' : '1回'}</span></td>
@@ -245,10 +268,10 @@ function renderLog(){
   $('#log').innerHTML = state.log.slice(0, 30).map(l => `<li>${esc(l)}</li>`).join('') || '<li>まだ通知はありません</li>';
 }
 function renderHead(){
-  const c = coinOf(state.sel), p = state.prices[state.sel] || {};
+  const c = coinOf(S()), p = state.prices[S()] || {};
   $('#chartName').textContent = c.id ? `${c.symbol.toUpperCase()} · ${c.name}` : '—';
-  $('#chartPrice').textContent = fmt(p[state.cur], state.cur);
-  const chg = p[state.cur + '_24h_change'];
+  $('#chartPrice').textContent = fmt(p[C()], C(), S());
+  const chg = p[C() + '_24h_change'];
   $('#chartChg').innerHTML = chg == null ? '&nbsp;' : `<span class="${chg >= 0 ? 'up' : 'down'}">${chg >= 0 ? '▲' : '▼'} ${pct(chg)}</span> 24時間`;
   document.querySelectorAll('#ranges button').forEach(b => b.classList.toggle('on', b.dataset.r === state.range));
 }
@@ -256,12 +279,21 @@ const renderAll = () => { renderWatch(); renderAlerts(); renderLog(); renderHead
 
 // ---------- data ----------
 async function fetchPrices(){
-  if (!state.coins.length) return;
-  const ids = state.coins.map(c => c.id).join(',');
+  const ids = [...new Set([...state.coins.map(c => c.id), FX_BASE])].join(',');
   try{
     const r = await fetch(`${API}/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=jpy,usd&include_24hr_change=true`);
     if (!r.ok) throw new Error(r.status === 429 ? 'APIの呼び出し制限中 (少し待ちます)' : 'HTTP ' + r.status);
     state.prices = await r.json();
+    const b = state.prices[FX_BASE];
+    if (b?.jpy && b?.usd){
+      const fx = state.prices[FX_ID] = {jpy: b.jpy / b.usd, jpy_24h_change: null};
+      if (isFx() || state.alerts.some(a => a.coin === FX_ID && !a.done))   // 24h change arrives a bit later
+        fxDay().then(day => {
+          if (!day?.length || state.prices[FX_ID] !== fx) return;
+          fx.jpy_24h_change = (fx.jpy / day[0][1] - 1) * 100;
+          checkAlerts(); renderHead(); renderAlerts();
+        }).catch(() => {});
+    }
     setStatus(`最終更新 ${new Date().toLocaleTimeString('ja-JP')} ・ ${state.interval}秒ごとに更新`);
     checkAlerts();
     renderAll();
@@ -274,19 +306,53 @@ function setStatus(t, err){ const s = $('#status'); s.textContent = t; s.classNa
 // ---------- chart ----------
 const chartCache = {};          // key -> {t, pts}
 let chartPts = null, chartReq = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const inflight = {};
+const once = (key, fn) => inflight[key] ??= fn().finally(() => delete inflight[key]);
+// CoinGecko's free tier rate-limits bursts; a 429 has no CORS header, so it shows up as "Failed to fetch".
+async function marketChart(id, cur, days, tries = 3){
+  for (let i = 0; ; i++){
+    try{
+      const r = await fetch(`${API}/coins/${encodeURIComponent(id)}/market_chart?vs_currency=${cur}&days=${days}`);
+      if (r.ok) return ((await r.json()).prices || []).filter(p => p[1] != null);
+      throw new Error('HTTP ' + r.status);
+    }catch(e){
+      if (i >= tries - 1) throw new Error(/fetch|429/.test(e.message) ? 'APIが混み合っています。少し待ってから再度お試しください' : e.message);
+    }
+    await sleep(12000 * (i + 1));
+  }
+}
+async function fxPoints(days){
+  if (+days >= 30){                                // daily ECB reference rates: one light request
+    const from = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+    const r = await fetch(`https://api.frankfurter.dev/v1/${from}..?base=USD&symbols=JPY`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    return Object.entries(j.rates).map(([d, v]) => [Date.parse(d + 'T15:00:00Z'), v.JPY]);
+  }
+  const j = await marketChart(FX_BASE, 'jpy', days);   // one after the other, not in parallel
+  const u = await marketChart(FX_BASE, 'usd', days);
+  let k = 0;                                       // pair each JPY point with the nearest USD point
+  return j.map(([t, v]) => { while (k < u.length - 1 && Math.abs(u[k + 1][0] - t) <= Math.abs(u[k][0] - t)) k++; return [t, v / u[k][1]]; });
+}
+// USD/JPY points for a range, cached for 5 min and shared between the chart and the 24h change
+function fxCached(days){
+  const key = `${FX_ID}|jpy|${days}`, hit = chartCache[key];
+  if (hit && Date.now() - hit.t < 5 * 60e3) return Promise.resolve(hit.pts);
+  return once(key, async () => { const pts = await fxPoints(days); chartCache[key] = {t: Date.now(), pts}; return pts; });
+}
+const fxDay = () => fxCached('1');
 async function loadChart(){
-  const key = `${state.sel}|${state.cur}|${state.range}`;
+  const key = `${S()}|${C()}|${state.range}`;
   const hit = chartCache[key];
   renderHead();
   if (hit && Date.now() - hit.t < 5 * 60e3){ chartPts = hit.pts; drawChart(); return; }
   const my = ++chartReq;
   showMsg('読み込み中…');
   try{
-    const r = await fetch(`${API}/coins/${encodeURIComponent(state.sel)}/market_chart?vs_currency=${state.cur}&days=${state.range}`);
-    if (!r.ok) throw new Error(r.status === 429 ? 'APIの呼び出し制限中です。1分ほど待ってから再度お試しください' : 'HTTP ' + r.status);
-    const j = await r.json();
+    const pts = isFx() ? await fxCached(state.range) : await marketChart(state.sel, state.cur, state.range);
     if (my !== chartReq) return;
-    chartPts = (j.prices || []).filter(p => p[1] != null);
+    chartPts = pts;
     chartCache[key] = {t: Date.now(), pts: chartPts};
     drawChart();
   }catch(e){
@@ -314,7 +380,7 @@ function drawChart(){
   const t0 = ts[0], t1 = ts[ts.length - 1];
   let lo = Math.min(...vs), hi = Math.max(...vs);
   // include price-alert thresholds that are reasonably near the data
-  const lines = state.alerts.filter(a => a.coin === state.sel && a.cur === state.cur && !a.done && (a.type === 'above' || a.type === 'below'));
+  const lines = state.alerts.filter(a => a.coin === S() && a.cur === C() && !a.done && (a.type === 'above' || a.type === 'below'));
   const pad0 = (hi - lo) || hi * 0.01;
   lines.forEach(a => { if (a.value > lo - pad0 * 1.5 && a.value < hi + pad0 * 1.5){ lo = Math.min(lo, a.value); hi = Math.max(hi, a.value); } });
   const pad = (hi - lo) * 0.08 || hi * 0.01; lo -= pad; hi += pad;
@@ -324,7 +390,7 @@ function drawChart(){
   // grid + y labels (right side)
   niceTicks(lo, hi, 4).forEach(v => {
     el('line', {x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v), stroke: 'var(--grid)', 'stroke-width': 1}, svg);
-    el('text', {x: m.l + iw + 8, y: y(v) + 4, class: 'axis'}, svg).textContent = fmtShort(v, state.cur);
+    el('text', {x: m.l + iw + 8, y: y(v) + 4, class: 'axis'}, svg).textContent = fmtShort(v, C(), S());
   });
   // x labels
   const days = +state.range, nX = Math.max(2, Math.floor(iw / 110));
@@ -349,7 +415,7 @@ function drawChart(){
     if (a.value < lo || a.value > hi) return;
     el('line', {x1: m.l, x2: m.l + iw, y1: y(a.value), y2: y(a.value), stroke: 'var(--warn)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4'}, svg);
     const tx = el('text', {x: m.l + 4, y: y(a.value) - 5, class: 'axis'}, svg);
-    tx.textContent = `🔔 ${a.type === 'above' ? '≥' : '≤'} ${fmtShort(a.value, state.cur)}`;
+    tx.textContent = `🔔 ${a.type === 'above' ? '≥' : '≤'} ${fmtShort(a.value, C(), S())}`;
   });
   // last-value dot
   el('circle', {cx: x(t1), cy: y(vs[vs.length - 1]), r: 4, fill: 'var(--acc)', stroke: 'var(--card)', 'stroke-width': 2}, svg);
@@ -369,7 +435,7 @@ function drawChart(){
     cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
     dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('visibility', 'visible');
     const d = new Date(ts[i]), ch = (vs[i] / vs[0] - 1) * 100;
-    tip.innerHTML = `<div class="sub">${d.toLocaleString('ja-JP', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})}</div><b>${fmt(vs[i], state.cur)}</b> <span class="${ch >= 0 ? 'up' : 'down'}">${pct(ch)}</span>`;
+    tip.innerHTML = `<div class="sub">${d.toLocaleString('ja-JP', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'})}</div><b>${fmt(vs[i], C(), S())}</b> <span class="${ch >= 0 ? 'up' : 'down'}">${pct(ch)}</span>`;
     tip.style.display = 'block';
     const tw = tip.offsetWidth;
     tip.style.left = Math.min(Math.max(cx - tw / 2, 0), W - tw) + 'px';
@@ -383,7 +449,7 @@ function drawChart(){
   const first = vs[0], last = vs[vs.length - 1], ch = (last / first - 1) * 100;
   const rl = {1:'24時間', 7:'7日', 30:'30日', 90:'90日', 365:'1年'}[state.range];
   $('#stats').innerHTML = `<span>期間 (${rl}) の変動 <b class="${ch >= 0 ? 'up' : 'down'}">${pct(ch)}</b></span>
-    <span>高値 <b>${fmt(Math.max(...vs), state.cur)}</b></span><span>安値 <b>${fmt(Math.min(...vs), state.cur)}</b></span>`;
+    <span>高値 <b>${fmt(Math.max(...vs), C(), S())}</b></span><span>安値 <b>${fmt(Math.min(...vs), C(), S())}</b></span>`;
 }
 let rz; new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(drawChart, 100); }).observe($('#chartBox'));
 
@@ -404,7 +470,7 @@ function checkAlerts(){
       a.active = true; changed = true;
       const c = coinOf(a.coin);
       fire(`${c.symbol.toUpperCase()} ${condText(a)}`,
-           `現在 ${fmt(price, a.cur)} (24h ${pct(chg ?? 0)})`);
+           `現在 ${fmt(price, a.cur, a.coin)} (24h ${pct(chg ?? 0)})`);
       if (!a.repeat) a.done = true;
     } else if (!hit && a.active){
       a.active = false; changed = true; // re-arm repeat alerts
@@ -572,6 +638,7 @@ document.addEventListener('click', e => {
     if (state.cloud) cloudMutate(d => { d.alerts = d.alerts.filter(a => String(a.id) !== id); }, 'Remove alert');
   }
   if (b.dataset.r){ state.range = b.dataset.r; save(); loadChart(); }
+  if (b.dataset.mode && b.dataset.mode !== state.mode){ state.mode = b.dataset.mode; save(); renderAll(); loadChart(); }
 });
 $('#searchBtn').onclick = search;
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
@@ -579,13 +646,13 @@ $('#addAlert').onclick = () => {
   const v = parseFloat($('#aVal').value);
   if (!$('#aCoin').value || isNaN(v)) { $('#aVal').focus(); return; }
   const a = {id: Date.now(), coin: $('#aCoin').value, type: $('#aType').value, value: v,
-    cur: state.cur, repeat: $('#aRepeat').value === 'repeat', active: false, done: false};
+    cur: $('#aCoin').value === FX_ID ? 'jpy' : state.cur, repeat: $('#aRepeat').value === 'repeat', active: false, done: false};
   state.alerts.push(a);
   $('#aVal').value = '';
   save(); checkAlerts(); renderAlerts(); renderLog(); drawChart();
   if (state.cloud){
     const coins = state.coins;
-    cloudMutate(d => { d.alerts.push(toCloud(a)); d.watchlist = coins; }, `Add alert: ${toCloud(a).symbol} ${a.type} ${a.value}`);
+    cloudMutate(d => { d.alerts.push(toCloud(a)); if (a.coin !== FX_ID) d.watchlist = coins; }, `Add alert: ${toCloud(a).symbol} ${a.type} ${a.value}`);
   }
 };
 $('#cur').value = state.cur;
